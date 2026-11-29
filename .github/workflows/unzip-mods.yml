@@ -1,0 +1,22 @@
+name: unzip-mods
+on:
+  push:
+    paths:
+      - ".github/workflows/unzip-mods.yml"
+permissions:
+  contents: write
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          if [ -f native-mods-all-8.zip ]; then
+            unzip -o native-mods-all-8.zip
+            rm native-mods-all-8.zip
+            git config user.name "mods"
+            git config user.email "mods@users.noreply.github.com"
+            git add -A
+            git commit -m "Add mods"
+            git push
+          fi
