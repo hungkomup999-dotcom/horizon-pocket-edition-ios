@@ -1,0 +1,64 @@
+name: HRZ Live iOS - build thu nghiem
+on:
+  push:
+    branches: [hrz-live-ios]
+    paths:
+      - hrz-live-ios-source-thu-nghiem.zip
+      - .github/workflows/hrz-live-ios-build.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - name: Lay file tu nhanh hien tai
+        uses: actions/checkout@v4
+      - name: Kiem tra va giai nen tam thoi
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib, zipfile, stat
+          src = pathlib.Path('hrz-live-ios-source-thu-nghiem.zip')
+          if not src.is_file():
+              raise SystemExit('Chua co hrz-live-ios-source-thu-nghiem.zip o thu muc goc nhanh nay')
+          target = pathlib.Path('temporary-source').resolve()
+          target.mkdir()
+          with zipfile.ZipFile(src) as z:
+              entries = z.infolist()
+              if len(entries) > 1000 or sum(x.file_size for x in entries) > 20_000_000:
+                  raise SystemExit('ZIP vuot gioi han an toan')
+              for item in entries:
+                  p = pathlib.PurePosixPath(item.filename)
+                  if p.is_absolute() or '..' in p.parts or stat.S_ISLNK(item.external_attr >> 16):
+                      raise SystemExit('Duong dan ZIP khong an toan')
+              z.extractall(target)
+          if not (target/'hrz-live-ios'/'project.yml').is_file():
+              raise SystemExit('ZIP khong chua hrz-live-ios/project.yml')
+          PY
+      - name: Cai XcodeGen
+        run: brew install xcodegen
+      - name: Tao project va build iPhone chua ky
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd temporary-source/hrz-live-ios
+          xcodegen generate
+          xcodebuild -project HRZLive.xcodeproj -scheme HRZLive -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/hrz-live-build" \
+            CODE_SIGNING_ALLOWED=NO build
+          app="$RUNNER_TEMP/hrz-live-build/Build/Products/Release-iphoneos/HRZLive.app"
+          test -d "$app/PlugIns/Broadcast.appex"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          ditto "$app" "$RUNNER_TEMP/ipa/Payload/HRZLive.app"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/HRZ-Live-thu-nghiem-unsigned.ipa" Payload)
+      - name: Luu IPA thu nghiem chua ky
+        uses: actions/upload-artifact@v4
+        with:
+          name: HRZ-Live-thu-nghiem-unsigned
+          path: HRZ-Live-thu-nghiem-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
